@@ -10,9 +10,8 @@
     guardarMesa
   } from '$lib/invitado';
 
-  // Solo en desarrollo: si abres la app sin QR, usa esta mesa (La Tasca de Pepe, Mesa 1).
-  const MESA_DE_PRUEBA = 'c0000000-0000-0000-0000-000000000001';
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const SELECT_MESA = 'id, restaurant_id, table_number, restaurants(name)';
 
   // cargando | sin-mesa | mesa-invalida | error | listo
   let estado = $state('cargando');
@@ -44,32 +43,58 @@
       const params = new URLSearchParams(window.location.search);
       if (params.get('cerrada')) info = 'La cuenta anterior se cerró. Puedes empezar una nueva.';
 
-      const mesaId =
-        params.get('mesa') || leerMesa()?.id || (import.meta.env.DEV ? MESA_DE_PRUEBA : '');
+      const mesaParam = params.get('mesa');
+      const mesaGuardada = leerMesa()?.id ?? '';
 
-      if (!mesaId) {
-        estado = 'sin-mesa';
-        return;
-      }
-      if (!UUID.test(mesaId)) {
+      if (mesaParam && !UUID.test(mesaParam)) {
         estado = 'mesa-invalida';
         return;
       }
 
-      // 1) ¿Existe esa mesa? (y de qué restaurante es)
-      const { data: fila, error: errMesa } = await supabase
-        .from('tables')
-        .select('id, restaurant_id, table_number, restaurants(name)')
-        .eq('id', mesaId)
-        .maybeSingle();
+      // 1) Busca la mesa del QR, la guardada en el dispositivo o, si no hay QR, una de ejemplo de la BD
+      let fila = null;
+      const mesaId = mesaParam || (UUID.test(mesaGuardada) ? mesaGuardada : '');
 
-      if (errMesa) {
-        console.error('Error al buscar la mesa:', errMesa.message);
-        estado = 'error';
-        return;
+      if (mesaId) {
+        const { data, error: errMesa } = await supabase
+          .from('tables')
+          .select(SELECT_MESA)
+          .eq('id', mesaId)
+          .maybeSingle();
+
+        if (errMesa) {
+          console.error('Error al buscar la mesa:', errMesa.message);
+          estado = 'error';
+          return;
+        }
+        fila = data;
+
+        // Si venía explícitamente en el QR y no existe, avisamos que es inválida
+        if (!fila && mesaParam) {
+          estado = 'mesa-invalida';
+          return;
+        }
       }
+
       if (!fila) {
-        estado = 'mesa-invalida';
+        const { data, error: errEjemplo } = await supabase
+          .from('tables')
+          .select(SELECT_MESA)
+          .order('created_at', { ascending: true })
+          .order('table_number', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+
+        if (errEjemplo) {
+          console.error('Error al buscar una mesa de ejemplo:', errEjemplo.message);
+          estado = 'error';
+          return;
+        }
+        fila = data;
+      }
+
+      if (!fila) {
+        estado = 'sin-mesa';
         return;
       }
 
