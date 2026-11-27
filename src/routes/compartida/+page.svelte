@@ -53,21 +53,26 @@
     iniciar();
 
     // Cualquier cambio en platos o participantes actualiza la cuenta de todos
-    const channel = supabase
-      .channel(`cuenta-${sessionId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'session_items' }, programarRecarga)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'item_splits' }, programarRecarga)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'table_guests' }, programarRecarga)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'table_sessions' }, (cambio) => {
-        if (cambio.new?.id === sessionId) verificarSesion(); // ignora cambios de otras mesas
-      })
-      .subscribe();
+    let channel = null;
+    try {
+      channel = supabase
+        .channel(`cuenta-${sessionId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'session_items' }, programarRecarga)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'item_splits' }, programarRecarga)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'table_guests' }, programarRecarga)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'table_sessions' }, (cambio) => {
+          if (cambio.new?.id === sessionId) verificarSesion(); // ignora cambios de otras mesas
+        })
+        .subscribe();
+    } catch (e) {
+      console.error('Error al suscribirse a la cuenta:', e?.message ?? e);
+    }
 
     return () => {
       activo = false;
       clearTimeout(temporizadorRecarga);
       clearTimeout(temporizadorAviso);
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
     };
   });
 

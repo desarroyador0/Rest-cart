@@ -40,70 +40,75 @@
   const etiquetaMesa = (n) => (/^\d+$/.test(String(n).trim()) ? `Mesa ${String(n).trim()}` : n);
 
   onMount(async () => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('cerrada')) info = 'La cuenta anterior se cerró. Puedes empezar una nueva.';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('cerrada')) info = 'La cuenta anterior se cerró. Puedes empezar una nueva.';
 
-    const mesaId =
-      params.get('mesa') || leerMesa()?.id || (import.meta.env.DEV ? MESA_DE_PRUEBA : '');
+      const mesaId =
+        params.get('mesa') || leerMesa()?.id || (import.meta.env.DEV ? MESA_DE_PRUEBA : '');
 
-    if (!mesaId) {
-      estado = 'sin-mesa';
-      return;
-    }
-    if (!UUID.test(mesaId)) {
-      estado = 'mesa-invalida';
-      return;
-    }
+      if (!mesaId) {
+        estado = 'sin-mesa';
+        return;
+      }
+      if (!UUID.test(mesaId)) {
+        estado = 'mesa-invalida';
+        return;
+      }
 
-    // 1) ¿Existe esa mesa? (y de qué restaurante es)
-    const { data: fila, error: errMesa } = await supabase
-      .from('tables')
-      .select('id, restaurant_id, table_number, restaurants(name)')
-      .eq('id', mesaId)
-      .maybeSingle();
-
-    if (errMesa) {
-      console.error('Error al buscar la mesa:', errMesa.message);
-      estado = 'error';
-      return;
-    }
-    if (!fila) {
-      estado = 'mesa-invalida';
-      return;
-    }
-
-    mesa = { restaurante: fila.restaurants?.name ?? '', etiqueta: etiquetaMesa(fila.table_number) };
-    guardarMesa({ id: fila.id, restaurantId: fila.restaurant_id });
-
-    // 2) Sesión activa de la mesa (la crea si no hay, o abre una nueva si la anterior venció)
-    const { data: idSesion, error: errSesion } = await supabase.rpc('abrir_sesion_mesa', {
-      p_table_id: fila.id
-    });
-    if (errSesion || !idSesion) {
-      console.error('Error al abrir la sesión:', errSesion?.message);
-      estado = 'error';
-      return;
-    }
-    sessionId = idSesion;
-
-    // 3) ¿Este dispositivo ya estaba registrado en ESTA sesión?
-    const guardado = leerInvitado();
-    if (guardado && guardado.sessionId === idSesion) {
-      const { data, error } = await supabase
-        .from('table_guests')
-        .select('id, guest_name')
-        .eq('id', guardado.id)
-        .eq('session_id', idSesion)
+      // 1) ¿Existe esa mesa? (y de qué restaurante es)
+      const { data: fila, error: errMesa } = await supabase
+        .from('tables')
+        .select('id, restaurant_id, table_number, restaurants(name)')
+        .eq('id', mesaId)
         .maybeSingle();
 
-      if (error) console.error('No se pudo verificar al invitado:', error.message);
-      else if (data) recordado = data;
-      else olvidarInvitado();
-    } else if (guardado) {
-      olvidarInvitado(); // era de otra sesión (la cuenta anterior ya se cerró)
-    }
+      if (errMesa) {
+        console.error('Error al buscar la mesa:', errMesa.message);
+        estado = 'error';
+        return;
+      }
+      if (!fila) {
+        estado = 'mesa-invalida';
+        return;
+      }
 
-    estado = 'listo';
+      mesa = { restaurante: fila.restaurants?.name ?? '', etiqueta: etiquetaMesa(fila.table_number) };
+      guardarMesa({ id: fila.id, restaurantId: fila.restaurant_id });
+
+      // 2) Sesión activa de la mesa (la crea si no hay, o abre una nueva si la anterior venció)
+      const { data: idSesion, error: errSesion } = await supabase.rpc('abrir_sesion_mesa', {
+        p_table_id: fila.id
+      });
+      if (errSesion || !idSesion) {
+        console.error('Error al abrir la sesión:', errSesion?.message);
+        estado = 'error';
+        return;
+      }
+      sessionId = idSesion;
+
+      // 3) ¿Este dispositivo ya estaba registrado en ESTA sesión?
+      const guardado = leerInvitado();
+      if (guardado && guardado.sessionId === idSesion) {
+        const { data, error } = await supabase
+          .from('table_guests')
+          .select('id, guest_name')
+          .eq('id', guardado.id)
+          .eq('session_id', idSesion)
+          .maybeSingle();
+
+        if (error) console.error('No se pudo verificar al invitado:', error.message);
+        else if (data) recordado = data;
+        else olvidarInvitado();
+      } else if (guardado) {
+        olvidarInvitado(); // era de otra sesión (la cuenta anterior ya se cerró)
+      }
+
+      estado = 'listo';
+    } catch (e) {
+      console.error('Error al iniciar la mesa:', e?.message ?? e);
+      estado = 'error';
+    }
   });
 
   function continuarComo(invitado) {

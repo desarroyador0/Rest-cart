@@ -32,64 +32,75 @@
     cargarMesa();
 
     // Si alguien abre o cierra la cuenta, el botón se actualiza solo
-    const channel = supabase
-      .channel(`dashboard-${sessionId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'table_sessions' }, (cambio) => {
-        const id = cambio.new?.id ?? cambio.old?.id;
-        if (!id || id === sessionId) cargarMesa(); // ignora cambios de otras mesas
-      })
-      .subscribe();
+    let channel = null;
+    try {
+      channel = supabase
+        .channel(`dashboard-${sessionId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'table_sessions' }, (cambio) => {
+          const id = cambio.new?.id ?? cambio.old?.id;
+          if (!id || id === sessionId) cargarMesa(); // ignora cambios de otras mesas
+        })
+        .subscribe();
+    } catch (e) {
+      console.error('Error al conectar con Supabase:', e?.message ?? e);
+    }
 
     return () => {
       activo = false;
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
     };
   });
 
   async function cargarMesa() {
-    const { data, error } = await supabase
-      .from('table_sessions')
-      .select('id, is_active, account_opened_by, tables(table_number, restaurants(name))')
-      .eq('id', sessionId)
-      .maybeSingle();
+    try {
+      const { data, error } = await supabase
+        .from('table_sessions')
+        .select('id, is_active, account_opened_by, tables(table_number, restaurants(name))')
+        .eq('id', sessionId)
+        .maybeSingle();
 
-    if (!activo) return;
+      if (!activo) return;
 
-    if (error) {
-      console.error('Error al cargar la mesa:', error.message);
+      if (error) {
+        console.error('Error al cargar la mesa:', error.message);
+        errorMsg = 'No pudimos revisar la cuenta compartida. Intenta de nuevo.';
+        cargando = false;
+        return;
+      }
+
+      // La cuenta se cerró (o ya no existe): hay que empezar de nuevo
+      if (!data || data.is_active === false) {
+        console.warn('La sesión', sessionId, data ? 'está cerrada' : 'no existe', '→ volviendo al inicio');
+        olvidarInvitado(sessionId);
+        goto(urlInicio({ cerrada: true }));
+        return;
+      }
+
+      errorMsg = '';
+      restaurante = data.tables?.restaurants?.name ?? '';
+      const n = String(data.tables?.table_number ?? '');
+      etiquetaMesa = /^\d+$/.test(n) ? `Mesa ${n}` : n;
+      hayCuenta = !!data.account_opened_by;
+
+      if (data.account_opened_by === guestId) {
+        abiertaPor = 'ti';
+      } else if (data.account_opened_by) {
+        const { data: g } = await supabase
+          .from('table_guests')
+          .select('guest_name')
+          .eq('id', data.account_opened_by)
+          .maybeSingle();
+        abiertaPor = g?.guest_name ?? '';
+      } else {
+        abiertaPor = '';
+      }
+
+      cargando = false;
+    } catch (e) {
+      console.error('Error al cargar la mesa:', e?.message ?? e);
       errorMsg = 'No pudimos revisar la cuenta compartida. Intenta de nuevo.';
       cargando = false;
-      return;
     }
-
-    // La cuenta se cerró (o ya no existe): hay que empezar de nuevo
-    if (!data || data.is_active === false) {
-      console.warn('La sesión', sessionId, data ? 'está cerrada' : 'no existe', '→ volviendo al inicio');
-      olvidarInvitado(sessionId);
-      goto(urlInicio({ cerrada: true }));
-      return;
-    }
-
-    errorMsg = '';
-    restaurante = data.tables?.restaurants?.name ?? '';
-    const n = String(data.tables?.table_number ?? '');
-    etiquetaMesa = /^\d+$/.test(n) ? `Mesa ${n}` : n;
-    hayCuenta = !!data.account_opened_by;
-
-    if (data.account_opened_by === guestId) {
-      abiertaPor = 'ti';
-    } else if (data.account_opened_by) {
-      const { data: g } = await supabase
-        .from('table_guests')
-        .select('guest_name')
-        .eq('id', data.account_opened_by)
-        .maybeSingle();
-      abiertaPor = g?.guest_name ?? '';
-    } else {
-      abiertaPor = '';
-    }
-
-    cargando = false;
   }
 
   async function accionCuentaCompartida() {

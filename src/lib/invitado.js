@@ -20,18 +20,28 @@ export function leerInvitado() {
 }
 
 export function guardarInvitado({ id, nombre, sessionId }) {
-  localStorage.setItem(CLAVE_INVITADO, JSON.stringify({ id, nombre, sessionId }));
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CLAVE_INVITADO, JSON.stringify({ id, nombre, sessionId }));
+  } catch {
+    // Modo privado o almacenamiento lleno
+  }
 }
 
 // Con sessionId, solo olvida si el invitado guardado pertenece a esa sesión.
 // Así una pestaña vieja (de una cuenta ya cerrada) no borra la identidad que otra
 // pestaña acaba de registrar en la sesión nueva, porque localStorage se comparte.
 export function olvidarInvitado(sessionId) {
+  if (typeof localStorage === 'undefined') return;
   if (sessionId) {
     const actual = leer(CLAVE_INVITADO);
     if (actual && actual.sessionId !== sessionId) return;
   }
-  localStorage.removeItem(CLAVE_INVITADO);
+  try {
+    localStorage.removeItem(CLAVE_INVITADO);
+  } catch {
+    // Ignorar errores de almacenamiento
+  }
 }
 
 // La mesa NO se olvida al cerrar la cuenta: sirve para volver a empezar en la misma mesa.
@@ -41,7 +51,12 @@ export function leerMesa() {
 }
 
 export function guardarMesa({ id, restaurantId }) {
-  localStorage.setItem(CLAVE_MESA, JSON.stringify({ id, restaurantId }));
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CLAVE_MESA, JSON.stringify({ id, restaurantId }));
+  } catch {
+    // Modo privado o almacenamiento lleno
+  }
 }
 
 // Dirección de la pantalla de inicio de la mesa actual
